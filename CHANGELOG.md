@@ -2,6 +2,11 @@
 
 All notable changes to **Courvee Notes** are documented in this file.
 
+## [0.2.7] - 2026-12-17
+
+### Fixed
+- **Config Path Isolation**: Moved global configuration directory from `~/.config/courvee/config.toml` to `~/.config/courvee-notes/config.toml` (with automatic one-time migration if a legacy `courvee-notes` config is found), avoiding any collision with the `courvee` CLI.
+
 ## [0.2.6] - 2026-12-17
 
 ### Added

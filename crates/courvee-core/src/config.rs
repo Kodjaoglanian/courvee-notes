@@ -311,7 +311,7 @@ impl AppConfig {
     pub fn global_config_path() -> PathBuf {
         dirs::config_dir()
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("courvee")
+            .join("courvee-notes")
             .join("config.toml")
     }
 
@@ -322,7 +322,29 @@ impl AppConfig {
                 .with_context(|| format!("Failed to read config at {}", path.display()))?;
             toml::from_str::<AppConfig>(&content).unwrap_or_default()
         } else {
-            AppConfig::default()
+            // One-time safe migration from legacy ~/.config/courvee/config.toml if it belongs to courvee-notes
+            let legacy = dirs::config_dir()
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join("courvee")
+                .join("config.toml");
+            if legacy.exists() {
+                if let Ok(content) = fs::read_to_string(&legacy) {
+                    if content.contains("vault_path") {
+                        if let Ok(migrated) = toml::from_str::<AppConfig>(&content) {
+                            let _ = migrated.save();
+                            migrated
+                        } else {
+                            AppConfig::default()
+                        }
+                    } else {
+                        AppConfig::default()
+                    }
+                } else {
+                    AppConfig::default()
+                }
+            } else {
+                AppConfig::default()
+            }
         };
 
         if let Some(vp) = vault_override {

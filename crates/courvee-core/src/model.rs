@@ -74,9 +74,37 @@ impl Note {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MediaKind {
+    Image,
+    Audio,
+}
+
+impl MediaKind {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Image => "image",
+            Self::Audio => "audio",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MediaAsset {
+    pub rel_path: String,
+    pub abs_path: PathBuf,
+    pub folder: String,
+    pub title: String,
+    pub kind: MediaKind,
+    pub content_hash: String,
+    pub modified_ts: i64,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct VaultStats {
     pub total_notes: usize,
+    pub total_assets: usize,
     pub total_words: usize,
     pub total_links: usize,
     pub total_tags: usize,

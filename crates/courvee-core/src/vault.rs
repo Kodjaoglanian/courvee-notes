@@ -1,8 +1,9 @@
 use crate::graph::KnowledgeGraph;
-use crate::model::{Note, VaultStats};
+use crate::model::{MediaAsset, MediaKind, Note, VaultStats};
 use crate::parser::{make_encrypted_note_stub, parse_markdown_note};
 use anyhow::{Context, Result};
 use chrono::Utc;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,7 @@ const IGNORED_DIRS: &[&str] = &[
 pub struct Vault {
     pub root: PathBuf,
     pub notes: Vec<Note>,
+    pub assets: Vec<MediaAsset>,
     pub graph: KnowledgeGraph,
 }
 
@@ -34,6 +36,7 @@ impl Vault {
         let mut vault = Self {
             root,
             notes: Vec::new(),
+            assets: Vec::new(),
             graph: KnowledgeGraph::default(),
         };
         vault.reload()?;
@@ -42,6 +45,7 @@ impl Vault {
 
     pub fn reload(&mut self) -> Result<()> {
         let mut notes = Vec::new();
+        let mut assets = Vec::new();
 
         for entry in WalkDir::new(&self.root)
             .follow_links(false)
@@ -84,12 +88,39 @@ impl Vault {
                 if let Ok(raw) = fs::read_to_string(path) {
                     notes.push(parse_markdown_note(&rel_path, path, &raw, modified_ts));
                 }
+            } else if let Some(kind) = detect_media_kind(&file_name) {
+                if let Ok(meta) = entry.metadata() {
+                    let mut h = Sha256::new();
+                    h.update(rel_path.as_bytes());
+                    h.update(meta.len().to_le_bytes());
+                    h.update(modified_ts.to_le_bytes());
+                    let hash: String = h.finalize().iter().map(|b| format!("{:02x}", b)).collect();
+                    let folder = rel_path
+                        .split_once('/')
+                        .map(|(f, _)| f.to_string())
+                        .unwrap_or_else(|| "(root)".to_string());
+                    let title = file_name
+                        .rsplit_once('.')
+                        .map(|(stem, _)| stem.replace(['-', '_'], " "))
+                        .unwrap_or_else(|| file_name.to_string());
+                    assets.push(MediaAsset {
+                        rel_path,
+                        abs_path: path.to_path_buf(),
+                        folder,
+                        title,
+                        kind,
+                        content_hash: hash,
+                        modified_ts,
+                    });
+                }
             }
         }
 
         notes.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+        assets.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
         self.graph = KnowledgeGraph::build(&notes);
         self.notes = notes;
+        self.assets = assets;
         Ok(())
     }
 
@@ -178,6 +209,7 @@ impl Vault {
         let mut stats = VaultStats::default();
         let mut unique_tags = BTreeSet::new();
         stats.total_notes = self.notes.len();
+        stats.total_assets = self.assets.len();
         stats.broken_links = self.graph.broken_links.len();
         stats.orphan_notes = self.graph.orphan_paths(&self.notes).len();
 
@@ -217,7 +249,7 @@ impl Vault {
             "---\nid: kb-shortcuts\ntitle: Shortcuts & Tips\naliases: [\"Keybindings\"]\ntype: procedure\ntags: [courvee/guide, tipo/procedure]\nupdated: {today}\nstatus: canonical\n---\n\n# Shortcuts & Tips\n\n> [!tip] Use `[[wikilinks]]` to connect ideas — Courvee builds your backlinks and interactive 2D graph automatically.\n\n- **Hybrid Search**: combines SQLite FTS5 (BM25) + native vector embeddings + graph centrality.\n- **Encrypted Vault**: protects passwords, API keys, and `.md.cvec` notes using Argon2id + XChaCha20-Poly1305.\n\n## Relacionadas\n- [[home]]\n"
         );
         let mcp = format!(
-            "---\nid: kb-mcp\ntitle: MCP & AI Agents\naliases: [\"MCP\"]\ntype: knowledge\ntags: [courvee/agents, tipo/knowledge]\nupdated: {today}\nstatus: canonical\n---\n\n# MCP & AI Agents\n\nRun `courvee mcp --vault <path>` to expose your knowledge base as a native Model Context Protocol server over stdio.\n\n> [!warning] Secret Policy\n> Encrypted notes and vault credentials are **never** indexed into embeddings or sent to external LLMs.\n\n## Relacionadas\n- [[home]]\n- [[shortcuts-and-tips]]\n"
+            "---\nid: kb-mcp\ntitle: MCP & AI Agents\naliases: [\"MCP\"]\ntype: knowledge\ntags: [courvee/agents, tipo/knowledge]\nupdated: {today}\nstatus: canonical\n---\n\n# MCP & AI Agents\n\nRun `courvee-notes mcp --vault <path>` to expose your knowledge base as a native Model Context Protocol server over stdio.\n\n> [!warning] Secret Policy\n> Encrypted notes and vault credentials are **never** indexed into embeddings or sent to external LLMs.\n\n## Relacionadas\n- [[home]]\n- [[shortcuts-and-tips]]\n"
         );
 
         fs::write(self.root.join("home.md"), welcome)?;
@@ -225,5 +257,20 @@ impl Vault {
         fs::write(self.root.join("mcp-and-agents.md"), mcp)?;
         self.reload()?;
         Ok(true)
+    }
+}
+
+fn detect_media_kind(file_name: &str) -> Option<MediaKind> {
+    let lower = file_name.to_lowercase();
+    if lower.ends_with(".png")
+        || lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+        || lower.ends_with(".webp")
+    {
+        Some(MediaKind::Image)
+    } else if lower.ends_with(".wav") || lower.ends_with(".mp3") || lower.ends_with(".ogg") {
+        Some(MediaKind::Audio)
+    } else {
+        None
     }
 }

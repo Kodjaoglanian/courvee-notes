@@ -36,11 +36,11 @@ jobs:
         run: cargo test --workspace
 
       - name: Build binary
-        run: cargo build --bin courvee
+        run: cargo build --bin courvee-notes
 
       - name: Smoke test CLI & MCP stdio
         run: |
-          BIN="./target/debug/courvee"
+          BIN="./target/debug/courvee-notes"
           "$BIN" --help
           "$BIN" --vault /tmp/ci-vault index --rebuild
           "$BIN" --vault /tmp/ci-vault stats

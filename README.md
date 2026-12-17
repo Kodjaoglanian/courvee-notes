@@ -29,7 +29,7 @@ Both installers automatically verify the binary against the release `SHA256SUMS`
 ### Self-Update
 
 ```bash
-courvee update
+courvee-notes update
 ```
 
 ### Build from Source
@@ -38,7 +38,7 @@ courvee update
 git clone https://github.com/Kodjaoglanian/courvee-notes.git
 cd courvee-notes
 cargo build --release
-./target/release/courvee --vault /path/to/your/vault
+./target/release/courvee-notes --vault /path/to/your/vault
 ```
 
 ---
@@ -46,7 +46,10 @@ cargo build --release
 ## Features
 
 - **Markdown-First Architecture**: Plain `.md` files remain the source of truth (YAML frontmatter, hierarchical tags, `[[wikilinks]]`, aliases, Obsidian callouts, `CONTEXT.md` contracts). The derived SQLite + FTS5 + vector index lives in `.courvee/index.db` (auto-gitignored).
-- **Hybrid Intelligent Search**: Fuses **SQLite FTS5 (BM25)** + **Native Local Vector Embeddings** (`fastembed`/ONNX offline, instant zero-download local hashing, Ollama, or OpenAI-compatible) + **Knowledge Graph Centrality** via Reciprocal Rank Fusion (RRF).
+- **Multimodal Hybrid Search (`google/embeddinggemma-2`)**:
+  - Native Rust ONNX Runtime integration for **Google EmbeddingGemma 2** (`onnx-community/embeddinggemma-2-ONNX`) — unified vector space across **text, code, and vault images** (`.png`, `.jpg`, `.webp`), with **Matryoshka Representation Learning (MRL)** (`768d`, `512d`, `256d`, `128d`) and official task-steered retrieval prompts.
+  - Fuses **SQLite FTS5 (BM25)** + **Vector Similarity** + **Knowledge Graph Centrality** via Reciprocal Rank Fusion (RRF).
+  - Also supports `fastembed` ONNX models, instant zero-download local hashing, Ollama, and OpenAI-compatible endpoints.
 - **Interactive 2D Knowledge Graph**: Braille high-resolution Canvas graph in the terminal with animated spring physics, 1-hop & 2-hop neighborhood navigation, backlinks, outgoing links, and semantically related note discovery.
 - **AI Memory (RAG)**: Ask questions grounded in your vault using OpenAI-compatible APIs, Anthropic Claude, or local Ollama — with `[[wikilink]]` citations and zero secret leakage.
 - **Zero-Trust Encrypted Vault**:
@@ -63,22 +66,25 @@ cargo build --release
 
 ```bash
 # Launch the animated TUI on your vault (or a starter vault if omitted)
-courvee --vault /path/to/your/vault
+courvee-notes --vault /path/to/your/vault
 
-# Index / rebuild embeddings from CLI
-courvee --vault /path/to/your/vault index --rebuild
+# Pre-download Google EmbeddingGemma 2 multimodal ONNX models (text + vision)
+courvee-notes download-model
 
-# Hybrid search from CLI
-courvee --vault /path/to/your/vault search "architecture decisions"
+# Index / rebuild multimodal embeddings from CLI
+courvee-notes --vault /path/to/your/vault index --rebuild
+
+# Hybrid search across notes & images from CLI
+courvee-notes --vault /path/to/your/vault search "architecture decisions"
 
 # Ask your vault (RAG)
-courvee --vault /path/to/your/vault ask "What are our security rules?"
+courvee-notes --vault /path/to/your/vault ask "What are our security rules?"
 
-# Vault health stats (notes, tags, orphans, broken wikilinks)
-courvee --vault /path/to/your/vault stats
+# Vault health stats (notes, media assets, tags, orphans, broken wikilinks)
+courvee-notes --vault /path/to/your/vault stats
 
 # Self-update to the latest GitHub release
-courvee update
+courvee-notes update
 ```
 
 ## MCP Client Configuration
@@ -89,7 +95,7 @@ Add Courvee Notes to Antigravity, Claude Desktop, Cursor, or any MCP-compatible 
 {
   "mcpServers": {
     "courvee-notes": {
-      "command": "courvee",
+      "command": "courvee-notes",
       "args": ["mcp", "--vault", "/path/to/your/vault"]
     }
   }

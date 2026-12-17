@@ -15,9 +15,9 @@ use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "courvee",
+    name = "courvee-notes",
     version,
-    about = "Courvee Notes — Local-first AI Memory, Hybrid Search, Knowledge Graph, Encrypted Vault & MCP Server"
+    about = "Courvee Notes — Local-first AI Memory, Multimodal Hybrid Search (EmbeddingGemma 2), Knowledge Graph, Encrypted Vault & MCP Server"
 )]
 struct Cli {
     /// Path to the Markdown vault directory
@@ -52,6 +52,12 @@ enum Commands {
     Ask { question: String },
     /// Show vault health statistics (notes, tags, orphans, broken wikilinks)
     Stats,
+    /// Download and cache local EmbeddingGemma 2 ONNX models from Hugging Face
+    DownloadModel {
+        /// Also download the modular Vision Encoder (170M) for cross-modal image search
+        #[arg(long, default_value_t = true)]
+        vision: bool,
+    },
     /// Download and install the latest verified GitHub release binary
     Update,
 }
@@ -152,12 +158,31 @@ async fn main() -> Result<()> {
             let stats = vault.stats();
             println!("Vault: {}", config.vault_path.display());
             println!("  Notes:           {}", stats.total_notes);
+            println!("  Media assets:    {}", stats.total_assets);
             println!("  Words:           {}", stats.total_words);
             println!("  Wikilinks:       {}", stats.total_links);
             println!("  Unique tags:     {}", stats.total_tags);
             println!("  Encrypted files: {}", stats.encrypted_files);
             println!("  Orphan notes:    {}", stats.orphan_notes);
             println!("  Broken links:    {}", stats.broken_links);
+            Ok(())
+        }
+        Commands::DownloadModel { vision } => {
+            println!(
+                "Downloading EmbeddingGemma 2 ONNX ({}) [vision={vision}]...",
+                config.embeddings.model
+            );
+            let model_repo = config.embeddings.model.clone();
+            let paths = tokio::task::spawn_blocking(move || {
+                courvee_index::download_gemma2_models(&model_repo, vision)
+            })
+            .await??;
+            println!("Cached tokenizer:  {}", paths.tokenizer.display());
+            println!("Cached text model: {}", paths.text_model.display());
+            if let Some(vp) = paths.vision_model {
+                println!("Cached vision:     {}", vp.display());
+            }
+            println!("Ready! Run `courvee-notes index --rebuild` to embed your vault.");
             Ok(())
         }
         Commands::Update => update::self_update().await,

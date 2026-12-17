@@ -146,6 +146,14 @@ pub fn setting_value(app: &App, kind: SettingKind) -> String {
         SettingKind::VaultPath => app.config.vault_path.to_string_lossy().to_string(),
         SettingKind::EmbeddingProvider => app.config.embeddings.provider.label().to_string(),
         SettingKind::EmbeddingModel => app.config.embeddings.model.clone(),
+        SettingKind::EmbeddingDim => format!("{}d (Matryoshka MRL)", app.config.embeddings.embedding_dim),
+        SettingKind::MultimodalAssets => {
+            if app.config.embeddings.multimodal_assets {
+                "Enabled (Images + Audio)".to_string()
+            } else {
+                "Text Only".to_string()
+            }
+        }
         SettingKind::EmbeddingBaseUrl => app.config.embeddings.base_url.clone(),
         SettingKind::EmbeddingChunkSize => app.config.embeddings.chunk_size.to_string(),
         SettingKind::RebuildIndex => {

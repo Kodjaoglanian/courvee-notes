@@ -4,7 +4,7 @@ set -euo pipefail
 
 REPO="Kodjaoglanian/courvee-notes"
 INSTALL_DIR="${HOME}/.local/bin"
-BINARY_NAME="courvee"
+BINARY_NAME="courvee-notes"
 
 echo ""
 echo "  Courvee Notes — Local-first AI Memory, Hybrid Search & Encrypted Vault"
@@ -26,7 +26,7 @@ case "$ARCH" in
   *) echo "  Unsupported architecture: $ARCH"; exit 1 ;;
 esac
 
-ASSET_NAME="courvee-${OS}-${ARCH}"
+ASSET_NAME="courvee-notes-${OS}-${ARCH}"
 BASE_URL="https://github.com/${REPO}/releases/latest/download"
 DOWNLOAD_URL="${BASE_URL}/${ASSET_NAME}"
 SUMS_URL="${BASE_URL}/SHA256SUMS"
@@ -111,7 +111,7 @@ echo ""
 
 case ":$PATH:" in
   *":${INSTALL_DIR}:"*)
-    echo "  Courvee is ready. Run: courvee --vault /path/to/your/notes"
+    echo "  Courvee Notes is ready. Run: courvee-notes --vault /path/to/your/notes"
     ;;
   *)
     echo "  Add ${INSTALL_DIR} to your PATH:"
@@ -123,5 +123,5 @@ case ":$PATH:" in
 esac
 
 echo ""
-echo "  To update later, run: courvee update"
+echo "  To update later, run: courvee-notes update"
 echo ""

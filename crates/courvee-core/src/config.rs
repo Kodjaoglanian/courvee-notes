@@ -49,6 +49,7 @@ impl ThemeName {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum EmbeddingProviderKind {
+    EmbeddingGemma2,
     LocalOnnx,
     LocalHash,
     Ollama,
@@ -57,6 +58,7 @@ pub enum EmbeddingProviderKind {
 
 impl EmbeddingProviderKind {
     pub const ALL: &'static [EmbeddingProviderKind] = &[
+        EmbeddingProviderKind::EmbeddingGemma2,
         EmbeddingProviderKind::LocalOnnx,
         EmbeddingProviderKind::LocalHash,
         EmbeddingProviderKind::Ollama,
@@ -65,6 +67,7 @@ impl EmbeddingProviderKind {
 
     pub fn label(&self) -> &'static str {
         match self {
+            Self::EmbeddingGemma2 => "EmbeddingGemma 2 (Multimodal ONNX, MRL)",
             Self::LocalOnnx => "Local ONNX (fastembed, offline)",
             Self::LocalHash => "Local Fast Hash (instant, zero-download)",
             Self::Ollama => "Ollama (/api/embeddings)",
@@ -178,17 +181,31 @@ pub struct EmbeddingConfig {
     pub provider: EmbeddingProviderKind,
     pub model: String,
     pub base_url: String,
+    #[serde(default = "default_embedding_dim")]
+    pub embedding_dim: usize,
+    #[serde(default = "default_multimodal_assets")]
+    pub multimodal_assets: bool,
     pub chunk_size: usize,
     pub chunk_overlap: usize,
     pub auto_index: bool,
 }
 
+fn default_embedding_dim() -> usize {
+    512
+}
+
+fn default_multimodal_assets() -> bool {
+    true
+}
+
 impl Default for EmbeddingConfig {
     fn default() -> Self {
         Self {
-            provider: EmbeddingProviderKind::LocalOnnx,
-            model: "multilingual-e5-small".to_string(),
+            provider: EmbeddingProviderKind::EmbeddingGemma2,
+            model: "onnx-community/embeddinggemma-2-ONNX".to_string(),
             base_url: "http://localhost:11434".to_string(),
+            embedding_dim: 512,
+            multimodal_assets: true,
             chunk_size: 900,
             chunk_overlap: 150,
             auto_index: true,

@@ -36,7 +36,7 @@ jobs:
 
       - name: Verify all artifacts present
         run: |
-          for f in courvee-linux-x64 courvee-linux-arm64 courvee-darwin-arm64 courvee-windows-x64.exe; do
+          for f in courvee-notes-linux-x64 courvee-notes-linux-arm64 courvee-notes-darwin-arm64 courvee-notes-windows-x64.exe; do
             if [ ! -f "artifacts/$f" ]; then
               echo "ERROR: Missing artifact $f"
               exit 1
@@ -48,7 +48,7 @@ jobs:
       - name: Generate SHA256SUMS
         run: |
           cd artifacts
-          sha256sum courvee-linux-x64 courvee-linux-arm64 courvee-darwin-arm64 courvee-windows-x64.exe > SHA256SUMS
+          sha256sum courvee-notes-linux-x64 courvee-notes-linux-arm64 courvee-notes-darwin-arm64 courvee-notes-windows-x64.exe > SHA256SUMS
           cat SHA256SUMS
 
       - name: Get version from tag
@@ -85,15 +85,15 @@ jobs:
             echo ""
             echo "| Platform | Asset |"
             echo "|----------|-------|"
-            echo "| Linux x64 | \`courvee-linux-x64\` |"
-            echo "| Linux arm64 | \`courvee-linux-arm64\` |"
-            echo "| macOS arm64 (Apple Silicon) | \`courvee-darwin-arm64\` |"
-            echo "| Windows x64 | \`courvee-windows-x64.exe\` |"
+            echo "| Linux x64 | \`courvee-notes-linux-x64\` |"
+            echo "| Linux arm64 | \`courvee-notes-linux-arm64\` |"
+            echo "| macOS arm64 (Apple Silicon) | \`courvee-notes-darwin-arm64\` |"
+            echo "| Windows x64 | \`courvee-notes-windows-x64.exe\` |"
             echo ""
             echo "Or update an existing install with:"
             echo ""
             echo "\`\`\`bash"
-            echo "courvee update"
+            echo "courvee-notes update"
             echo "\`\`\`"
             echo ""
 
@@ -153,10 +153,10 @@ jobs:
           name: Courvee Notes ${{ steps.version.outputs.VERSION }}
           body: ${{ steps.changelog.outputs.BODY }}
           files: |
-            artifacts/courvee-linux-x64
-            artifacts/courvee-linux-arm64
-            artifacts/courvee-darwin-arm64
-            artifacts/courvee-windows-x64.exe
+            artifacts/courvee-notes-linux-x64
+            artifacts/courvee-notes-linux-arm64
+            artifacts/courvee-notes-darwin-arm64
+            artifacts/courvee-notes-windows-x64.exe
             artifacts/SHA256SUMS
             scripts/install.sh
             scripts/install.ps1

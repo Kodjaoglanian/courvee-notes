@@ -109,6 +109,8 @@ pub enum SettingKind {
     VaultPath,
     EmbeddingProvider,
     EmbeddingModel,
+    EmbeddingDim,
+    MultimodalAssets,
     EmbeddingBaseUrl,
     EmbeddingChunkSize,
     RebuildIndex,
@@ -134,6 +136,8 @@ impl SettingKind {
         SettingKind::VaultPath,
         SettingKind::EmbeddingProvider,
         SettingKind::EmbeddingModel,
+        SettingKind::EmbeddingDim,
+        SettingKind::MultimodalAssets,
         SettingKind::EmbeddingBaseUrl,
         SettingKind::EmbeddingChunkSize,
         SettingKind::RebuildIndex,
@@ -158,6 +162,8 @@ impl SettingKind {
             Self::Theme | Self::VaultPath => "General & Appearance",
             Self::EmbeddingProvider
             | Self::EmbeddingModel
+            | Self::EmbeddingDim
+            | Self::MultimodalAssets
             | Self::EmbeddingBaseUrl
             | Self::EmbeddingChunkSize
             | Self::RebuildIndex => "Embeddings & Hybrid Search",
@@ -184,6 +190,8 @@ impl SettingKind {
             Self::VaultPath => "Vault Path",
             Self::EmbeddingProvider => "Embedding Provider",
             Self::EmbeddingModel => "Embedding Model",
+            Self::EmbeddingDim => "Vector Dimension (MRL)",
+            Self::MultimodalAssets => "Multimodal Assets (Vision/Audio)",
             Self::EmbeddingBaseUrl => "Embedding Base URL",
             Self::EmbeddingChunkSize => "Chunk Size (chars)",
             Self::RebuildIndex => "▶ Rebuild Full Search & Vector Index",
@@ -488,13 +496,14 @@ impl App {
         tokio::spawn(async move {
             let res = async {
                 let index = SearchIndex::open(&db_path)?;
+                let emb_cfg_init = emb_cfg.clone();
                 let embedder = tokio::task::spawn_blocking(move || {
-                    Embedder::from_config(&emb_cfg, api_key)
+                    Embedder::from_config(&emb_cfg_init, api_key)
                 })
                 .await
                 .map_err(|e| anyhow::anyhow!("Embedder init task failed: {e}"))??;
                 let stats = index
-                    .sync_vault(&vault_clone, &embedder, &EmbeddingConfig::default(), force_rebuild)
+                    .sync_vault(&vault_clone, &embedder, &emb_cfg, force_rebuild)
                     .await?;
                 Ok::<IndexStats, anyhow::Error>(stats)
             }
@@ -725,5 +734,3 @@ impl App {
         self.secrets.entries().get(self.vault_selected)
     }
 }
-
-use courvee_core::EmbeddingConfig;

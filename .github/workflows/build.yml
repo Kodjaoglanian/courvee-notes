@@ -25,17 +25,17 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            asset: courvee-linux-x64
-            bin: target/release/courvee
+            asset: courvee-notes-linux-x64
+            bin: target/release/courvee-notes
           - os: ubuntu-24.04-arm
-            asset: courvee-linux-arm64
-            bin: target/release/courvee
+            asset: courvee-notes-linux-arm64
+            bin: target/release/courvee-notes
           - os: macos-14
-            asset: courvee-darwin-arm64
-            bin: target/release/courvee
+            asset: courvee-notes-darwin-arm64
+            bin: target/release/courvee-notes
           - os: windows-latest
-            asset: courvee-windows-x64.exe
-            bin: target/release/courvee.exe
+            asset: courvee-notes-windows-x64.exe
+            bin: target/release/courvee-notes.exe
 
     steps:
       - name: Checkout
@@ -50,7 +50,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build release binary
-        run: cargo build --release --bin courvee
+        run: cargo build --release --bin courvee-notes
 
       - name: Stage artifact (Unix)
         if: runner.os != 'Windows'

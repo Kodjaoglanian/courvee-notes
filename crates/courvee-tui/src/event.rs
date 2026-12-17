@@ -671,6 +671,28 @@ fn handle_settings_key(app: &mut App, key: KeyEvent) {
                     app.config.embeddings.provider = app.config.embeddings.provider.next();
                     app.save_config();
                 }
+                SettingKind::EmbeddingDim => {
+                    app.config.embeddings.embedding_dim = match app.config.embeddings.embedding_dim
+                    {
+                        768 => 512,
+                        512 => 256,
+                        256 => 128,
+                        _ => 768,
+                    };
+                    app.save_config();
+                    app.anim.push_toast(
+                        format!(
+                            "MRL Dimension: {}d (rebuild index to apply)",
+                            app.config.embeddings.embedding_dim
+                        ),
+                        ToastLevel::Info,
+                    );
+                }
+                SettingKind::MultimodalAssets => {
+                    app.config.embeddings.multimodal_assets =
+                        !app.config.embeddings.multimodal_assets;
+                    app.save_config();
+                }
                 SettingKind::LlmProvider => {
                     app.config.llm.provider = app.config.llm.provider.next();
                     app.save_config();

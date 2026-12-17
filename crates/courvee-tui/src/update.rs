@@ -18,14 +18,14 @@ pub async fn self_update() -> Result<()> {
     };
 
     let asset = if os == "windows" {
-        format!("courvee-{os}-{arch}.exe")
+        format!("courvee-notes-{os}-{arch}.exe")
     } else {
-        format!("courvee-{os}-{arch}")
+        format!("courvee-notes-{os}-{arch}")
     };
 
     let base_url = format!("https://github.com/{REPO}/releases/latest/download");
     let client = reqwest::Client::builder()
-        .user_agent(format!("courvee/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("courvee-notes/{}", env!("CARGO_PKG_VERSION")))
         .build()?;
 
     println!("Checking latest release for {asset}...");

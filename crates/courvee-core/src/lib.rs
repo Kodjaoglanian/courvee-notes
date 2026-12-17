@@ -9,5 +9,5 @@ pub use config::{
     McpSecretPolicy, SecurityConfig, ThemeName, UiConfig,
 };
 pub use graph::{BrokenLink, KnowledgeGraph};
-pub use model::{Callout, Heading, Note, VaultStats, Wikilink};
+pub use model::{Callout, Heading, MediaAsset, MediaKind, Note, VaultStats, Wikilink};
 pub use vault::Vault;

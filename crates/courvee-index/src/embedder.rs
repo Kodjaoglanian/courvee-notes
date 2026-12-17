@@ -2,13 +2,18 @@ use anyhow::{anyhow, Context, Result};
 use courvee_core::{EmbeddingConfig, EmbeddingProviderKind};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::path::Path;
 
+#[cfg(feature = "local-onnx")]
+use crate::gemma2::EmbeddingGemma2Engine;
 #[cfg(feature = "local-onnx")]
 use fastembed::{EmbeddingModel, InitOptions, TextEmbedding};
 
 pub const HASH_DIM: usize = 384;
 
 pub enum EmbedderBackend {
+    #[cfg(feature = "local-onnx")]
+    EmbeddingGemma2(Box<EmbeddingGemma2Engine>),
     #[cfg(feature = "local-onnx")]
     LocalOnnx(TextEmbedding),
     LocalHash,
@@ -33,6 +38,41 @@ pub struct Embedder {
 impl Embedder {
     pub fn from_config(cfg: &EmbeddingConfig, api_key: Option<String>) -> Result<Self> {
         match cfg.provider {
+            EmbeddingProviderKind::EmbeddingGemma2 => {
+                #[cfg(feature = "local-onnx")]
+                {
+                    match EmbeddingGemma2Engine::load(
+                        &cfg.model,
+                        cfg.embedding_dim,
+                        cfg.multimodal_assets,
+                    ) {
+                        Ok(engine) => {
+                            let vis = if engine.has_vision() { "+vision" } else { "" };
+                            let pid = format!("gemma2:q4{vis}@{}d", engine.target_dim);
+                            Ok(Self {
+                                provider_id: pid,
+                                backend: EmbedderBackend::EmbeddingGemma2(Box::new(engine)),
+                            })
+                        }
+                        Err(err) => {
+                            tracing::warn!(
+                                "EmbeddingGemma 2 ONNX unavailable ({err}); falling back to LocalHash"
+                            );
+                            Ok(Self {
+                                provider_id: "local-hash-384".to_string(),
+                                backend: EmbedderBackend::LocalHash,
+                            })
+                        }
+                    }
+                }
+                #[cfg(not(feature = "local-onnx"))]
+                {
+                    Ok(Self {
+                        provider_id: "local-hash-384".to_string(),
+                        backend: EmbedderBackend::LocalHash,
+                    })
+                }
+            }
             EmbeddingProviderKind::LocalHash => Ok(Self {
                 provider_id: "local-hash-384".to_string(),
                 backend: EmbedderBackend::LocalHash,
@@ -103,20 +143,63 @@ impl Embedder {
         }
     }
 
+    pub async fn embed_documents(
+        &self,
+        title: Option<&str>,
+        texts: &[String],
+    ) -> Result<Vec<Vec<f32>>> {
+        if texts.is_empty() {
+            return Ok(Vec::new());
+        }
+        match &self.backend {
+            #[cfg(feature = "local-onnx")]
+            EmbedderBackend::EmbeddingGemma2(engine) => {
+                let mut out = Vec::with_capacity(texts.len());
+                for t in texts {
+                    out.push(engine.embed_document(title, t)?);
+                }
+                Ok(out)
+            }
+            _ => self.embed_batch(texts).await,
+        }
+    }
+
+    pub async fn embed_query(&self, query: &str) -> Result<Vec<f32>> {
+        match &self.backend {
+            #[cfg(feature = "local-onnx")]
+            EmbedderBackend::EmbeddingGemma2(engine) => engine.embed_query(query),
+            _ => self.embed_one(query).await,
+        }
+    }
+
+    pub async fn embed_image(&self, image_path: &Path, caption_hint: &str) -> Result<Vec<f32>> {
+        match &self.backend {
+            #[cfg(feature = "local-onnx")]
+            EmbedderBackend::EmbeddingGemma2(engine) => engine.embed_image(image_path, caption_hint),
+            _ => self.embed_one(&format!("image: {caption_hint}")).await,
+        }
+    }
+
     pub async fn embed_batch(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
         if texts.is_empty() {
             return Ok(Vec::new());
         }
         match &self.backend {
             #[cfg(feature = "local-onnx")]
+            EmbedderBackend::EmbeddingGemma2(engine) => {
+                let mut out = Vec::with_capacity(texts.len());
+                for t in texts {
+                    out.push(engine.embed_document(None, t)?);
+                }
+                Ok(out)
+            }
+            #[cfg(feature = "local-onnx")]
             EmbedderBackend::LocalOnnx(te) => {
                 let refs: Vec<&str> = texts.iter().map(|s| s.as_str()).collect();
                 te.embed(refs, None)
                     .map_err(|e| anyhow!("ONNX embedding error: {e}"))
             }
-            EmbedderBackend::LocalHash => {
-                Ok(texts.iter().map(|t| hash_embed(t)).collect())
-            }
+            EmbedderBackend::LocalHash => Ok(texts.iter().map(|t| hash_embed(t)).collect()),
             EmbedderBackend::Ollama {
                 client,
                 base_url,
@@ -212,7 +295,6 @@ pub fn hash_embed(text: &str) -> Vec<f32> {
 
     for w in &words {
         add_feature(&mut vec, w.as_bytes(), 2.0);
-        // Character trigrams capture Portuguese/English morphology & typos
         let chars: Vec<char> = w.chars().collect();
         if chars.len() >= 3 {
             for win in chars.windows(3) {
@@ -281,7 +363,6 @@ pub fn chunk_text(text: &str, chunk_size: usize, overlap: usize) -> Vec<String> 
         }
         if current.len() + p.len() + 2 > chunk_size && !current.is_empty() {
             chunks.push(current.clone());
-            // Keep tail overlap
             let tail: String = current
                 .chars()
                 .rev()

@@ -3,7 +3,7 @@ $ErrorActionPreference = "Stop"
 
 $Repo = "Kodjaoglanian/courvee-notes"
 $InstallDir = "$env:LOCALAPPDATA\Courvee"
-$BinaryName = "courvee.exe"
+$BinaryName = "courvee-notes.exe"
 
 Write-Host ""
 Write-Host "  Courvee Notes — Local-first AI Memory, Hybrid Search & Encrypted Vault"
@@ -11,7 +11,7 @@ Write-Host ""
 
 $Arch = if ([Environment]::Is64BitOperatingSystem) { "x64" } else { "x86" }
 
-$AssetName = "courvee-windows-$Arch.exe"
+$AssetName = "courvee-notes-windows-$Arch.exe"
 $BaseUrl = "https://github.com/$Repo/releases/latest/download"
 $DownloadUrl = "$BaseUrl/$AssetName"
 $SumsUrl = "$BaseUrl/SHA256SUMS"
@@ -70,9 +70,9 @@ if ($Path -notlike "*$InstallDir*") {
     [Environment]::SetEnvironmentVariable("PATH", "$Path;$InstallDir", "User")
     Write-Host "  PATH updated. Restart your terminal for changes to take effect."
 } else {
-    Write-Host "  Courvee is ready. Run: courvee --vault C:\path\to\your\notes"
+    Write-Host "  Courvee Notes is ready. Run: courvee-notes --vault C:\path\to\your\notes"
 }
 
 Write-Host ""
-Write-Host "  To update later, run: courvee update"
+Write-Host "  To update later, run: courvee-notes update"
 Write-Host ""

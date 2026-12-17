@@ -1,6 +1,6 @@
 use crate::embedder::{chunk_text, cosine_similarity, Embedder};
 use anyhow::{Context, Result};
-use courvee_core::{EmbeddingConfig, Note, Vault};
+use courvee_core::{EmbeddingConfig, MediaKind, Note, Vault};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -182,12 +182,17 @@ impl SearchIndex {
             }
         }
 
-        let current_paths: HashSet<&str> = vault
+        let mut current_paths: HashSet<&str> = vault
             .notes
             .iter()
             .filter(|n| !n.is_encrypted_file)
             .map(|n| n.rel_path.as_str())
             .collect();
+        if cfg.multimodal_assets {
+            for asset in &vault.assets {
+                current_paths.insert(asset.rel_path.as_str());
+            }
+        }
 
         // Remove deleted or now-encrypted notes
         let mut removed_count = 0;
@@ -232,7 +237,7 @@ impl SearchIndex {
             let vectors = if chunks.is_empty() {
                 Vec::new()
             } else {
-                embedder.embed_batch(&chunks).await?
+                embedder.embed_documents(Some(&note.title), &chunks).await?
             };
 
             let tx = conn.transaction()?;
@@ -292,6 +297,82 @@ impl SearchIndex {
             }
             tx.commit()?;
             updated_count += 1;
+        }
+
+        // Multimodal media assets (images & audio) in the unified vector space
+        if cfg.multimodal_assets {
+            for asset in &vault.assets {
+                let needs = match existing.get(&asset.rel_path) {
+                    Some((h, prov)) => h != &asset.content_hash || prov != &embedder.provider_id,
+                    None => true,
+                };
+                if !needs {
+                    continue;
+                }
+                let caption = format!("{} ({})", asset.title, asset.rel_path);
+                let vec = match asset.kind {
+                    MediaKind::Image => embedder.embed_image(&asset.abs_path, &caption).await?,
+                    MediaKind::Audio => {
+                        embedder
+                            .embed_documents(Some(&asset.title), &[format!("audio asset: {caption}")])
+                            .await?
+                            .into_iter()
+                            .next()
+                            .unwrap_or_default()
+                    }
+                };
+                if vec.is_empty() {
+                    continue;
+                }
+                let tx = conn.transaction()?;
+                tx.execute(
+                    "DELETE FROM notes WHERE rel_path = ?1",
+                    params![asset.rel_path],
+                )?;
+                tx.execute(
+                    "DELETE FROM notes_fts WHERE rel_path = ?1",
+                    params![asset.rel_path],
+                )?;
+                tx.execute(
+                    "DELETE FROM chunks WHERE rel_path = ?1",
+                    params![asset.rel_path],
+                )?;
+                let kind_lbl = asset.kind.label();
+                let tags_str = format!("media/{kind_lbl}");
+                tx.execute(
+                    "INSERT INTO notes (rel_path, title, note_type, status, tags, content_hash, modified_ts, word_count, provider)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    params![
+                        asset.rel_path,
+                        format!("🖼 {}", asset.title),
+                        kind_lbl,
+                        "media",
+                        tags_str,
+                        asset.content_hash,
+                        asset.modified_ts,
+                        0i64,
+                        embedder.provider_id,
+                    ],
+                )?;
+                tx.execute(
+                    "INSERT INTO notes_fts (rel_path, title, aliases, tags, body) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![asset.rel_path, asset.title, "", tags_str, caption],
+                )?;
+                let blob = f32_slice_to_bytes(&vec);
+                tx.execute(
+                    "INSERT INTO chunks (rel_path, chunk_idx, text, embedding, dim, provider)
+                     VALUES (?1, 0, ?2, ?3, ?4, ?5)",
+                    params![
+                        asset.rel_path,
+                        caption,
+                        blob,
+                        vec.len() as i64,
+                        embedder.provider_id,
+                    ],
+                )?;
+                tx.commit()?;
+                updated_count += 1;
+            }
         }
 
         let mut stats = self.stats()?;
@@ -374,7 +455,7 @@ impl SearchIndex {
         // 2. Semantic Vector Similarity
         let mut vec_ranks: HashMap<String, (usize, f32, String)> = HashMap::new();
         if matches!(mode, SearchMode::Hybrid | SearchMode::Semantic) {
-            if let Ok(q_vec) = embedder.embed_one(q).await {
+            if let Ok(q_vec) = embedder.embed_query(q).await {
                 let mut best_per_note: HashMap<String, (f32, String)> = HashMap::new();
                 let mut stmt = conn.prepare(
                     "SELECT rel_path, text, embedding, dim FROM chunks WHERE dim = ?1",
@@ -420,7 +501,22 @@ impl SearchIndex {
         let mut hits = Vec::new();
 
         for path in all_paths {
-            let Some(note) = vault.get_note(&path) else {
+            let (title, note_type, tags, fallback_body) = if let Some(note) = vault.get_note(&path)
+            {
+                (
+                    note.title.clone(),
+                    note.note_type.clone(),
+                    note.tags.clone(),
+                    note.body_plain.as_str(),
+                )
+            } else if let Some(asset) = vault.assets.iter().find(|a| a.rel_path == path) {
+                (
+                    format!("🖼 {}", asset.title),
+                    Some(asset.kind.label().to_string()),
+                    vec![format!("media/{}", asset.kind.label())],
+                    asset.rel_path.as_str(),
+                )
+            } else {
                 continue;
             };
             let (bm25_rrf, bm25_s, bm25_snip) = match bm25_ranks.get(&path) {
@@ -442,13 +538,13 @@ impl SearchIndex {
 
             let snippet = bm25_snip
                 .or(vec_snip)
-                .unwrap_or_else(|| first_snippet(&note.body_plain, 160));
+                .unwrap_or_else(|| first_snippet(fallback_body, 160));
 
             hits.push(SearchHit {
-                rel_path: note.rel_path.clone(),
-                title: note.title.clone(),
-                note_type: note.note_type.clone(),
-                tags: note.tags.clone(),
+                rel_path: path,
+                title,
+                note_type,
+                tags,
                 snippet,
                 score: total,
                 bm25_score: bm25_s,

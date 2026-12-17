@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "courvee"
+name = "courvee-notes"
 path = "src/main.rs"
 
 [dependencies]

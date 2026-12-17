@@ -458,7 +458,7 @@ pub fn generate_mcp_client_snippet(vault_path: &std::path::Path) -> String {
     serde_json::to_string_pretty(&json!({
         "mcpServers": {
             "courvee-notes": {
-                "command": "courvee",
+                "command": "courvee-notes",
                 "args": ["mcp", "--vault", vault_path.to_string_lossy()]
             }
         }

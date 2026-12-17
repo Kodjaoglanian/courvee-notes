@@ -1,0 +1,28 @@
+# Changelog
+
+All notable changes to **Courvee Notes** are documented in this file.
+
+## [0.2.2] - 2026-12-17
+
+### Fixed
+- **CI/CD**: Switch macOS release runner from `macos-14` to `macos-latest` for `darwin-arm64` builds.
+
+## [0.2.1] - 2026-12-17
+
+### Fixed
+- **CI/CD**: Pin `ort = "=2.0.0-rc.9"` and track `Cargo.lock` for reproducible cross-platform release builds.
+
+## [0.2.0] - 2026-12-17
+
+### Added
+- **Multimodal Embeddings**: Native Rust ONNX Runtime engine for **Google EmbeddingGemma 2** (`onnx-community/embeddinggemma-2-ONNX`) with unified text + vision vector space, Matryoshka Representation Learning (MRL: `768d`, `512d`, `256d`, `128d`), and `courvee-notes download-model`.
+- **CLI Rename**: Renamed binary, release artifacts, and MCP config from `courvee` to `courvee-notes` to avoid collisions.
+
+## [0.1.0] - 2026-12-17
+
+### Added
+- **Core Vault & Graph**: Markdown-first parser (YAML frontmatter, hierarchical tags, `[[wikilinks]]`, aliases, callouts, `CONTEXT.md`), backlinks, 2-hop neighborhood, orphan/broken-link detection.
+- **Hybrid Search**: SQLite FTS5 (BM25) + vector similarity + knowledge graph centrality (RRF).
+- **Zero-Trust Encrypted Vault**: Argon2id + XChaCha20-Poly1305 credential manager (`.courvee-vault.cvec`), whole-note encryption (`.md.cvec`), inline ` ```secret``` ` blocks, auto-lock, and auto-clearing clipboard.
+- **AI Memory & MCP**: Pluggable OpenAI / Anthropic / Ollama RAG client and native JSON-RPC 2.0 MCP stdio server.
+- **60fps Animated TUI**: 6 themes, 2D Braille Canvas knowledge graph, Command Palette (`Ctrl+P`), `$EDITOR` integration, Settings & Encryption configuration, and verified `update` self-updater.

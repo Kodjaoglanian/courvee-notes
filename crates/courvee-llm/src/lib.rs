@@ -1,12 +1,26 @@
 use anyhow::{anyhow, Context, Result};
 use courvee_core::{LlmConfig, LlmProviderKind, Vault};
 use courvee_index::{Embedder, SearchHit, SearchIndex, SearchMode};
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
+    #[serde(default, skip_serializing)]
+    pub thinking: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub retrieved_notes: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub enum AiStreamEvent {
+    Status(String),
+    Retrieved(Vec<SearchHit>),
+    ThinkingDelta(String),
+    ContentDelta(String),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -88,6 +102,8 @@ impl LlmClient {
         all_msgs.push(ChatMessage {
             role: "system".to_string(),
             content: system_prompt.to_string(),
+            thinking: None,
+            retrieved_notes: Vec::new(),
         });
         all_msgs.extend_from_slice(messages);
 
@@ -229,6 +245,8 @@ impl LlmClient {
         all_msgs.push(ChatMessage {
             role: "system".to_string(),
             content: system_prompt.to_string(),
+            thinking: None,
+            retrieved_notes: Vec::new(),
         });
         all_msgs.extend_from_slice(messages);
 
@@ -309,6 +327,8 @@ impl LlmClient {
         msgs.push(ChatMessage {
             role: "user".to_string(),
             content: question.to_string(),
+            thinking: None,
+            retrieved_notes: Vec::new(),
         });
 
         let answer = self.chat(&system, &msgs).await?;
@@ -316,5 +336,226 @@ impl LlmClient {
             answer,
             citations: hits,
         })
+    }
+
+    /// Streaming RAG query: emits live status, retrieved notes, thinking/reasoning tokens,
+    /// and answer tokens as they arrive.
+    pub async fn ask_vault_streaming(
+        &self,
+        vault: &Vault,
+        index: &SearchIndex,
+        embedder: &Embedder,
+        question: &str,
+        history: &[ChatMessage],
+        tx: mpsc::UnboundedSender<AiStreamEvent>,
+    ) -> Result<RagAnswer> {
+        let _ = tx.send(AiStreamEvent::Status(
+            "Searching vault (Hybrid BM25 + Vector + Graph)...".to_string(),
+        ));
+
+        let hits = index
+            .search(
+                vault,
+                embedder,
+                question,
+                SearchMode::Hybrid,
+                self.config.rag_top_k,
+            )
+            .await?;
+
+        let _ = tx.send(AiStreamEvent::Retrieved(hits.clone()));
+
+        let mut context_buf = String::new();
+        for (i, hit) in hits.iter().enumerate() {
+            if let Some(note) = vault.get_note(&hit.rel_path) {
+                let excerpt: String = note.body_plain.chars().take(1000).collect();
+                context_buf.push_str(&format!(
+                    "### [{}] {} (path: `{}`)\nTags: {}\n{}\n\n",
+                    i + 1,
+                    note.title,
+                    note.rel_path,
+                    note.tags.join(", "),
+                    excerpt
+                ));
+            }
+        }
+
+        let _ = tx.send(AiStreamEvent::Status(format!(
+            "Passing {} notes to {}...",
+            hits.len(),
+            self.config.model
+        )));
+
+        let system = format!(
+            "You are Courvee Memory, an intelligent personal knowledge base assistant.\n\
+             Answer using the retrieved vault notes below. Always cite notes with [[path]] wikilinks.\n\
+             Respond in the same language as the user's question. Be concise, accurate, and actionable.\n\
+             If the vault does not contain the answer, say so honestly.\n\n\
+             === RETRIEVED VAULT CONTEXT ===\n{context_buf}"
+        );
+
+        let mut msgs = history.to_vec();
+        msgs.push(ChatMessage {
+            role: "user".to_string(),
+            content: question.to_string(),
+            thinking: None,
+            retrieved_notes: Vec::new(),
+        });
+
+        let answer = match self.config.provider {
+            LlmProviderKind::OpenAi => self.chat_openai_stream(&system, &msgs, &tx).await?,
+            _ => {
+                let full = self.chat(&system, &msgs).await?;
+                let _ = tx.send(AiStreamEvent::ContentDelta(full.clone()));
+                full
+            }
+        };
+
+        Ok(RagAnswer {
+            answer,
+            citations: hits,
+        })
+    }
+
+    async fn chat_openai_stream(
+        &self,
+        system_prompt: &str,
+        messages: &[ChatMessage],
+        tx: &mpsc::UnboundedSender<AiStreamEvent>,
+    ) -> Result<String> {
+        let key = match self.api_key.as_deref() {
+            Some(k) => Some(k),
+            None if self.is_local_endpoint() => None,
+            None => {
+                return Err(anyhow!(
+                    "Missing API key. Set env `{}`, paste a key, or store a Vault entry named `llm-api-key`.",
+                    self.config.api_key_env
+                ));
+            }
+        };
+
+        let mut all_msgs = Vec::with_capacity(messages.len() + 1);
+        all_msgs.push(ChatMessage {
+            role: "system".to_string(),
+            content: system_prompt.to_string(),
+            thinking: None,
+            retrieved_notes: Vec::new(),
+        });
+        all_msgs.extend_from_slice(messages);
+
+        #[derive(Serialize)]
+        struct Req<'a> {
+            model: &'a str,
+            messages: &'a [ChatMessage],
+            temperature: f32,
+            max_tokens: u32,
+            stream: bool,
+        }
+        #[derive(Deserialize)]
+        struct Delta {
+            content: Option<String>,
+            reasoning_content: Option<String>,
+        }
+        #[derive(Deserialize)]
+        struct StreamChoice {
+            delta: Delta,
+        }
+        #[derive(Deserialize)]
+        struct StreamChunk {
+            choices: Vec<StreamChoice>,
+        }
+
+        let url = format!("{}/chat/completions", self.config.base_url.trim_end_matches('/'));
+        let mut req = self.http.post(&url).json(&Req {
+            model: &self.config.model,
+            messages: &all_msgs,
+            temperature: self.config.temperature,
+            max_tokens: self.config.max_tokens,
+            stream: true,
+        });
+        if let Some(k) = key {
+            req = req.bearer_auth(k);
+        }
+
+        let resp = req
+            .send()
+            .await
+            .context("OpenAI-compatible stream request failed")?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            return Err(anyhow!("LLM HTTP {status}: {body}"));
+        }
+
+        let mut stream = resp.bytes_stream();
+        let mut buf = String::new();
+        let mut full_content = String::new();
+        let mut full_thinking = String::new();
+        let mut in_think_tag = false;
+
+        while let Some(chunk_res) = stream.next().await {
+            let bytes = chunk_res.context("Stream read error")?;
+            buf.push_str(&String::from_utf8_lossy(&bytes));
+
+            while let Some(nl) = buf.find('\n') {
+                let line = buf[..nl].trim().to_string();
+                buf.drain(..=nl);
+
+                let Some(data) = line.strip_prefix("data:") else {
+                    continue;
+                };
+                let data = data.trim();
+                if data.is_empty() || data == "[DONE]" {
+                    continue;
+                }
+                if let Ok(parsed) = serde_json::from_str::<StreamChunk>(data) {
+                    if let Some(choice) = parsed.choices.into_iter().next() {
+                        if let Some(rc) = choice.delta.reasoning_content {
+                            if !rc.is_empty() {
+                                full_thinking.push_str(&rc);
+                                let _ = tx.send(AiStreamEvent::ThinkingDelta(rc));
+                            }
+                        }
+                        if let Some(c) = choice.delta.content {
+                            if !c.is_empty() {
+                                // Handle models that emit <think>...</think> inside content
+                                if c.contains("<think>") {
+                                    in_think_tag = true;
+                                    let cleaned = c.replace("<think>", "");
+                                    if !cleaned.is_empty() {
+                                        full_thinking.push_str(&cleaned);
+                                        let _ = tx.send(AiStreamEvent::ThinkingDelta(cleaned));
+                                    }
+                                } else if c.contains("</think>") {
+                                    in_think_tag = false;
+                                    let cleaned = c.replace("</think>", "");
+                                    if !cleaned.is_empty() {
+                                        full_content.push_str(&cleaned);
+                                        let _ = tx.send(AiStreamEvent::ContentDelta(cleaned));
+                                    }
+                                } else if in_think_tag {
+                                    full_thinking.push_str(&c);
+                                    let _ = tx.send(AiStreamEvent::ThinkingDelta(c));
+                                } else {
+                                    full_content.push_str(&c);
+                                    let _ = tx.send(AiStreamEvent::ContentDelta(c));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if full_content.trim().is_empty() && !full_thinking.trim().is_empty() {
+            let _ = tx.send(AiStreamEvent::ContentDelta(full_thinking.clone()));
+            return Ok(full_thinking);
+        }
+        if full_content.trim().is_empty() {
+            return Err(anyhow!(
+                "Model returned an empty response (try lowering RAG Top-K in [6 Settings])"
+            ));
+        }
+        Ok(full_content)
     }
 }

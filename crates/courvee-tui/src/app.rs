@@ -3,7 +3,7 @@ use crate::theme::Palette;
 use courvee_core::{AppConfig, Note, Vault};
 use courvee_crypto::{KdfParams, SecretCategory, SecretEntry, SecretsVault};
 use courvee_index::{Embedder, IndexStats, SearchHit, SearchIndex, SearchMode};
-use courvee_llm::{ChatMessage, LlmClient};
+use courvee_llm::{AiStreamEvent, ChatMessage, LlmClient};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -100,7 +100,8 @@ pub enum Modal {
 pub enum BgEvent {
     IndexDone(Result<IndexStats, String>),
     SearchDone(String, Result<Vec<SearchHit>, String>),
-    AiDone(Result<(String, Vec<SearchHit>), String>),
+    AiStream(AiStreamEvent),
+    AiDone(Result<(), String>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -253,6 +254,8 @@ pub struct App {
     pub ai_input: String,
     pub ai_input_active: bool,
     pub ai_busy: bool,
+    pub ai_status_text: String,
+    pub ai_show_thinking: bool,
     pub ai_scroll: u16,
 
     // Vault / Crypto state
@@ -322,12 +325,16 @@ impl App {
             graph_selected_node: 0,
             ai_messages: vec![ChatMessage {
                 role: "assistant".to_string(),
-                content: "Welcome to Courvee AI Memory! Ask anything about your vault, or press [s] to summarize the active note.".to_string(),
+                content: "Welcome to Courvee AI Memory! Ask anything about your vault, or press `Ctrl+S` to summarize the active note.".to_string(),
+                thinking: None,
+                retrieved_notes: Vec::new(),
             }],
             ai_citations: Vec::new(),
             ai_input: String::new(),
             ai_input_active: true,
             ai_busy: false,
+            ai_status_text: String::new(),
+            ai_show_thinking: false,
             ai_scroll: 0,
             vault_password_input: String::new(),
             vault_password_confirm: String::new(),
@@ -542,40 +549,60 @@ impl App {
         if q.is_empty() || self.ai_busy {
             return;
         }
-        self.ai_messages.push(ChatMessage {
-            role: "user".to_string(),
-            content: q.clone(),
-        });
-        self.ai_busy = true;
-
-        let vault_clone = self.vault.clone();
-        let db_path = self.config.db_path();
-        let embedder = self.embedder.clone();
-        let llm_cfg = self.config.llm.clone();
-        let api_key = self.resolve_vault_api_key();
         let history: Vec<ChatMessage> = self
             .ai_messages
             .iter()
             .rev()
-            .skip(1)
             .take(6)
             .cloned()
             .collect::<Vec<_>>()
             .into_iter()
             .rev()
             .collect();
+
+        self.ai_messages.push(ChatMessage {
+            role: "user".to_string(),
+            content: q.clone(),
+            thinking: None,
+            retrieved_notes: Vec::new(),
+        });
+        // Live streaming assistant placeholder
+        self.ai_messages.push(ChatMessage {
+            role: "assistant".to_string(),
+            content: String::new(),
+            thinking: Some(String::new()),
+            retrieved_notes: Vec::new(),
+        });
+        self.ai_busy = true;
+        self.ai_status_text = "Searching vault...".to_string();
+
+        let vault_clone = self.vault.clone();
+        let db_path = self.config.db_path();
+        let embedder = self.embedder.clone();
+        let llm_cfg = self.config.llm.clone();
+        let api_key = self.resolve_vault_api_key();
         let tx = self.bg_tx.clone();
 
         tokio::spawn(async move {
+            let (stream_tx, mut stream_rx) = mpsc::unbounded_channel();
+            let fwd_tx = tx.clone();
+            let forwarder = tokio::spawn(async move {
+                while let Some(ev) = stream_rx.recv().await {
+                    let _ = fwd_tx.send(BgEvent::AiStream(ev));
+                }
+            });
+
             let res = async {
                 let index = SearchIndex::open(&db_path)?;
                 let llm = LlmClient::new(llm_cfg, api_key);
-                let ans = llm
-                    .ask_vault(&vault_clone, &index, &embedder, &q, &history)
+                let _ = llm
+                    .ask_vault_streaming(&vault_clone, &index, &embedder, &q, &history, stream_tx)
                     .await?;
-                Ok::<(String, Vec<SearchHit>), anyhow::Error>((ans.answer, ans.citations))
+                Ok::<(), anyhow::Error>(())
             }
             .await;
+
+            let _ = forwarder.await;
             let _ = tx.send(BgEvent::AiDone(res.map_err(|e| e.to_string())));
         });
     }
@@ -702,20 +729,48 @@ impl App {
                     self.anim
                         .push_toast(format!("Search error: {err}"), ToastLevel::Error);
                 }
-                BgEvent::AiDone(Ok((answer, citations))) => {
+                BgEvent::AiStream(ev) => match ev {
+                    AiStreamEvent::Status(s) => {
+                        self.ai_status_text = s;
+                    }
+                    AiStreamEvent::Retrieved(hits) => {
+                        let names: Vec<String> = hits.iter().map(|h| h.rel_path.clone()).collect();
+                        self.ai_citations = hits;
+                        if let Some(last) = self.ai_messages.last_mut() {
+                            if last.role == "assistant" {
+                                last.retrieved_notes = names;
+                            }
+                        }
+                    }
+                    AiStreamEvent::ThinkingDelta(delta) => {
+                        self.ai_status_text = "Thinking...".to_string();
+                        if let Some(last) = self.ai_messages.last_mut() {
+                            if last.role == "assistant" {
+                                last.thinking.get_or_insert_with(String::new).push_str(&delta);
+                            }
+                        }
+                    }
+                    AiStreamEvent::ContentDelta(delta) => {
+                        self.ai_status_text = "Streaming answer...".to_string();
+                        if let Some(last) = self.ai_messages.last_mut() {
+                            if last.role == "assistant" {
+                                last.content.push_str(&delta);
+                            }
+                        }
+                    }
+                },
+                BgEvent::AiDone(Ok(())) => {
                     self.ai_busy = false;
-                    self.ai_messages.push(ChatMessage {
-                        role: "assistant".to_string(),
-                        content: answer,
-                    });
-                    self.ai_citations = citations;
+                    self.ai_status_text.clear();
                 }
                 BgEvent::AiDone(Err(err)) => {
                     self.ai_busy = false;
-                    self.ai_messages.push(ChatMessage {
-                        role: "assistant".to_string(),
-                        content: format!("⚠ LLM Error: {err}"),
-                    });
+                    self.ai_status_text.clear();
+                    if let Some(last) = self.ai_messages.last_mut() {
+                        if last.role == "assistant" && last.content.trim().is_empty() {
+                            last.content = format!("⚠ LLM Error: {err}");
+                        }
+                    }
                     self.anim
                         .push_toast("LLM request failed — check Settings (6)", ToastLevel::Error);
                 }

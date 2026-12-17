@@ -437,6 +437,10 @@ fn handle_graph_key(app: &mut App, key: KeyEvent) {
 }
 
 fn handle_ai_key(app: &mut App, key: KeyEvent) {
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('t') {
+        app.ai_show_thinking = !app.ai_show_thinking;
+        return;
+    }
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('s') {
         if let Some(note) = app.current_note() {
             let prompt = format!(
@@ -470,6 +474,7 @@ fn handle_ai_key(app: &mut App, key: KeyEvent) {
     } else {
         match key.code {
             KeyCode::Char('i') => app.ai_input_active = true,
+            KeyCode::Char('t') => app.ai_show_thinking = !app.ai_show_thinking,
             KeyCode::Down | KeyCode::Char('j') => app.ai_scroll = app.ai_scroll.saturating_add(2),
             KeyCode::Up | KeyCode::Char('k') => app.ai_scroll = app.ai_scroll.saturating_sub(2),
             KeyCode::Char('s') => {

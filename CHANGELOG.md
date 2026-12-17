@@ -2,6 +2,12 @@
 
 All notable changes to **Courvee Notes** are documented in this file.
 
+## [0.2.6] - 2026-12-17
+
+### Added
+- **Real-Time AI Streaming & Collapsible Thinking Trace**: Stream live RAG status, retrieved vault notes, reasoning/thinking tokens (`reasoning_content` & `<think>...</think>`), and answer tokens in real time. Toggle the **💭 Thinking & Context** drawer anytime with `Ctrl+T` (or `t` in scroll mode).
+- **Rich Markdown Rendering in AI Chat**: Renders headings, `**bold**`, `` `inline code` ``, fenced code blocks, styled `| tables |`, `> blockquotes`, bullet lists, and `[[wikilinks]]`.
+
 ## [0.2.5] - 2026-12-17
 
 ### Fixed

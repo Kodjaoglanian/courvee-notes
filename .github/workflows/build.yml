@@ -30,7 +30,7 @@ jobs:
           - os: ubuntu-24.04-arm
             asset: courvee-notes-linux-arm64
             bin: target/release/courvee-notes
-          - os: macos-14
+          - os: macos-latest
             asset: courvee-notes-darwin-arm64
             bin: target/release/courvee-notes
           - os: windows-latest

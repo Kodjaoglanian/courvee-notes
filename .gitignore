@@ -1,5 +1,4 @@
 /target
-Cargo.lock
 .courvee/
 *.swp
 .DS_Store

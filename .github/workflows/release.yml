@@ -1,0 +1,162 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ github.ref }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Make install scripts executable
+        run: chmod +x scripts/install.sh scripts/install.ps1
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Verify all artifacts present
+        run: |
+          for f in courvee-linux-x64 courvee-linux-arm64 courvee-darwin-arm64 courvee-windows-x64.exe; do
+            if [ ! -f "artifacts/$f" ]; then
+              echo "ERROR: Missing artifact $f"
+              exit 1
+            fi
+          done
+          echo "All artifacts present"
+          ls -lh artifacts/
+
+      - name: Generate SHA256SUMS
+        run: |
+          cd artifacts
+          sha256sum courvee-linux-x64 courvee-linux-arm64 courvee-darwin-arm64 courvee-windows-x64.exe > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Get version from tag
+        id: version
+        run: echo "VERSION=${GITHUB_REF_NAME}" >> $GITHUB_OUTPUT
+
+      - name: Generate changelog
+        id: changelog
+        run: |
+          PREV_TAG=$(git tag --sort=-version:refname | grep -v "^${GITHUB_REF_NAME}$" | head -1 || true)
+          if [ -z "$PREV_TAG" ]; then
+            COMMITS=$(git log --pretty=format:"%s" --no-merges)
+          else
+            COMMITS=$(git log "${PREV_TAG}..HEAD" --pretty=format:"%s" --no-merges)
+          fi
+
+          {
+            echo "BODY<<EOF"
+            echo "## Install"
+            echo ""
+            echo "### Linux / macOS"
+            echo ""
+            echo "\`\`\`bash"
+            echo "curl -fsSL https://github.com/Kodjaoglanian/courvee-notes/releases/latest/download/install.sh | bash"
+            echo "\`\`\`"
+            echo ""
+            echo "### Windows (PowerShell)"
+            echo ""
+            echo "\`\`\`powershell"
+            echo "irm https://github.com/Kodjaoglanian/courvee-notes/releases/latest/download/install.ps1 | iex"
+            echo "\`\`\`"
+            echo ""
+            echo "### Manual download"
+            echo ""
+            echo "| Platform | Asset |"
+            echo "|----------|-------|"
+            echo "| Linux x64 | \`courvee-linux-x64\` |"
+            echo "| Linux arm64 | \`courvee-linux-arm64\` |"
+            echo "| macOS arm64 (Apple Silicon) | \`courvee-darwin-arm64\` |"
+            echo "| Windows x64 | \`courvee-windows-x64.exe\` |"
+            echo ""
+            echo "Or update an existing install with:"
+            echo ""
+            echo "\`\`\`bash"
+            echo "courvee update"
+            echo "\`\`\`"
+            echo ""
+
+            FEATS=$(echo "$COMMITS" | grep -iE "^feat" || true)
+            FIXES=$(echo "$COMMITS" | grep -iE "^fix" || true)
+            DOCS=$(echo "$COMMITS" | grep -iE "^docs" || true)
+            REFACTORS=$(echo "$COMMITS" | grep -iE "^refactor" || true)
+            TESTS=$(echo "$COMMITS" | grep -iE "^test" || true)
+            CHORES=$(echo "$COMMITS" | grep -iE "^chore|^ci" || true)
+            OTHER=$(echo "$COMMITS" | grep -viE "^(feat|fix|docs|refactor|test|chore|ci)" || true)
+
+            if [ -n "$FEATS" ]; then
+              echo "### New Features"
+              echo "$FEATS" | sed 's/feat(\([^)]*\)):/**\1**:/; s/^feat:/**feature**:/; s/^/- /'
+              echo ""
+            fi
+            if [ -n "$FIXES" ]; then
+              echo "### Bug Fixes"
+              echo "$FIXES" | sed 's/fix(\([^)]*\)):/**\1**:/; s/^fix:/**fix**:/; s/^/- /'
+              echo ""
+            fi
+            if [ -n "$REFACTORS" ]; then
+              echo "### Refactoring"
+              echo "$REFACTORS" | sed 's/refactor(\([^)]*\)):/**\1**:/; s/^refactor:/**refactor**:/; s/^/- /'
+              echo ""
+            fi
+            if [ -n "$DOCS" ]; then
+              echo "### Documentation"
+              echo "$DOCS" | sed 's/docs(\([^)]*\)):/**\1**:/; s/^docs:/**docs**:/; s/^/- /'
+              echo ""
+            fi
+            if [ -n "$TESTS" ]; then
+              echo "### Tests"
+              echo "$TESTS" | sed 's/test(\([^)]*\)):/**\1**:/; s/^test:/**test**:/; s/^/- /'
+              echo ""
+            fi
+            if [ -n "$CHORES" ]; then
+              echo "### Maintenance"
+              echo "$CHORES" | sed 's/chore(\([^)]*\)):/**\1**:/; s/^chore:/**chore**:/; s/^ci(\([^)]*\)):/**ci:\1**:/; s/^ci:/**ci**:/; s/^/- /'
+              echo ""
+            fi
+            if [ -n "$OTHER" ]; then
+              echo "### Other Changes"
+              echo "$OTHER" | sed 's/^/- /'
+              echo ""
+            fi
+
+            echo "---"
+            echo "**Full changelog:** https://github.com/Kodjaoglanian/courvee-notes/compare/${PREV_TAG:-$(git rev-list --max-parents=0 HEAD | head -1)}...${GITHUB_REF_NAME}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.VERSION }}
+          name: Courvee Notes ${{ steps.version.outputs.VERSION }}
+          body: ${{ steps.changelog.outputs.BODY }}
+          files: |
+            artifacts/courvee-linux-x64
+            artifacts/courvee-linux-arm64
+            artifacts/courvee-darwin-arm64
+            artifacts/courvee-windows-x64.exe
+            artifacts/SHA256SUMS
+            scripts/install.sh
+            scripts/install.ps1

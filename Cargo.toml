@@ -1,0 +1,51 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/courvee-core",
+    "crates/courvee-crypto",
+    "crates/courvee-index",
+    "crates/courvee-llm",
+    "crates/courvee-mcp",
+    "crates/courvee-tui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+toml = "0.8"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+tokio = { version = "1", features = ["full"] }
+walkdir = "2"
+regex = "1"
+dirs = "5"
+tracing = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+futures-util = "0.3"
+base64 = "0.22"
+sha2 = "0.10"
+rand = "0.8"
+zeroize = { version = "1", features = ["derive"] }
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
+rusqlite = { version = "0.32", features = ["bundled"] }
+fastembed = "4"
+ratatui = "0.29"
+crossterm = "0.28"
+clap = { version = "4", features = ["derive"] }
+arboard = "3"
+unicode-width = "0.2"
+
+courvee-core = { path = "crates/courvee-core" }
+courvee-crypto = { path = "crates/courvee-crypto" }
+courvee-index = { path = "crates/courvee-index" }
+courvee-llm = { path = "crates/courvee-llm" }
+courvee-mcp = { path = "crates/courvee-mcp" }

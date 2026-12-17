@@ -1,0 +1,30 @@
+[package]
+name = "courvee-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "courvee"
+path = "src/main.rs"
+
+[dependencies]
+courvee-core.workspace = true
+courvee-crypto.workspace = true
+courvee-index.workspace = true
+courvee-llm.workspace = true
+courvee-mcp.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+tokio.workspace = true
+ratatui.workspace = true
+crossterm.workspace = true
+clap.workspace = true
+arboard.workspace = true
+unicode-width.workspace = true
+tracing.workspace = true
+dirs.workspace = true
+reqwest.workspace = true
+sha2.workspace = true

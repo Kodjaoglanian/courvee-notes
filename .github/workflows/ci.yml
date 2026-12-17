@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Test & Smoke Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run workspace tests
+        run: cargo test --workspace
+
+      - name: Build binary
+        run: cargo build --bin courvee
+
+      - name: Smoke test CLI & MCP stdio
+        run: |
+          BIN="./target/debug/courvee"
+          "$BIN" --help
+          "$BIN" --vault /tmp/ci-vault index --rebuild
+          "$BIN" --vault /tmp/ci-vault stats
+          "$BIN" --vault /tmp/ci-vault search "MCP"
+          printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n' | "$BIN" --vault /tmp/ci-vault mcp | grep -q '"courvee-notes"'

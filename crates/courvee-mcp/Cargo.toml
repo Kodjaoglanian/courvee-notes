@@ -1,0 +1,16 @@
+[package]
+name = "courvee-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+courvee-core.workspace = true
+courvee-crypto.workspace = true
+courvee-index.workspace = true
+courvee-llm.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true

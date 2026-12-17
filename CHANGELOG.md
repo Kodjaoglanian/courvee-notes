@@ -2,6 +2,11 @@
 
 All notable changes to **Courvee Notes** are documented in this file.
 
+## [0.2.4] - 2026-12-17
+
+### Fixed
+- **LLM API Key Resolution**: `LlmClient` now accepts literal API keys pasted into the `LLM API Key Env Var` setting (in addition to env var names and Vault `llm-api-key` entries) and allows unauthenticated requests to local OpenAI-compatible servers (`localhost`, `127.0.0.1`, `0.0.0.0`).
+
 ## [0.2.3] - 2026-12-17
 
 ### Fixed

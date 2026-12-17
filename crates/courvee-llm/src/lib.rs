@@ -23,10 +23,26 @@ pub struct LlmClient {
 
 impl LlmClient {
     pub fn new(config: LlmConfig, api_key_override: Option<String>) -> Self {
+        let env_or_literal = {
+            let raw = config.api_key_env.trim();
+            if raw.is_empty() {
+                None
+            } else if let Ok(val) = std::env::var(raw) {
+                if val.trim().is_empty() { None } else { Some(val) }
+            } else if raw.starts_with("sk-")
+                || raw.starts_with("pk-")
+                || raw.chars().any(|c| c.is_ascii_lowercase() || c == '-')
+            {
+                // User pasted a literal API key directly into the field
+                Some(raw.to_string())
+            } else {
+                None
+            }
+        };
+
         let api_key = api_key_override
             .filter(|k| !k.trim().is_empty())
-            .or_else(|| std::env::var(&config.api_key_env).ok())
-            .filter(|k| !k.trim().is_empty());
+            .or(env_or_literal);
 
         Self {
             http: reqwest::Client::new(),
@@ -35,10 +51,16 @@ impl LlmClient {
         }
     }
 
+    fn is_local_endpoint(&self) -> bool {
+        let u = self.config.base_url.to_lowercase();
+        u.contains("localhost") || u.contains("127.0.0.1") || u.contains("0.0.0.0")
+    }
+
     pub fn has_credentials(&self) -> bool {
         match self.config.provider {
             LlmProviderKind::Ollama => true,
-            LlmProviderKind::OpenAi | LlmProviderKind::Anthropic => self.api_key.is_some(),
+            LlmProviderKind::OpenAi => self.api_key.is_some() || self.is_local_endpoint(),
+            LlmProviderKind::Anthropic => self.api_key.is_some(),
         }
     }
 
@@ -51,12 +73,16 @@ impl LlmClient {
     }
 
     async fn chat_openai(&self, system_prompt: &str, messages: &[ChatMessage]) -> Result<String> {
-        let key = self.api_key.as_deref().ok_or_else(|| {
-            anyhow!(
-                "Missing API key. Set env `{}` or store a Vault entry named `llm-api-key`.",
-                self.config.api_key_env
-            )
-        })?;
+        let key = match self.api_key.as_deref() {
+            Some(k) => Some(k),
+            None if self.is_local_endpoint() => None,
+            None => {
+                return Err(anyhow!(
+                    "Missing API key. Set env `{}`, paste a key, or store a Vault entry named `llm-api-key`.",
+                    self.config.api_key_env
+                ));
+            }
+        };
 
         let mut all_msgs = Vec::with_capacity(messages.len() + 1);
         all_msgs.push(ChatMessage {
@@ -86,16 +112,16 @@ impl LlmClient {
         }
 
         let url = format!("{}/chat/completions", self.config.base_url.trim_end_matches('/'));
-        let resp = self
-            .http
-            .post(&url)
-            .bearer_auth(key)
-            .json(&Req {
-                model: &self.config.model,
-                messages: &all_msgs,
-                temperature: self.config.temperature,
-                max_tokens: self.config.max_tokens,
-            })
+        let mut req = self.http.post(&url).json(&Req {
+            model: &self.config.model,
+            messages: &all_msgs,
+            temperature: self.config.temperature,
+            max_tokens: self.config.max_tokens,
+        });
+        if let Some(k) = key {
+            req = req.bearer_auth(k);
+        }
+        let resp = req
             .send()
             .await
             .context("OpenAI-compatible request failed")?;

@@ -1,6 +1,6 @@
 use crate::embedder::normalize_l2;
 use anyhow::{anyhow, Context, Result};
-use hf_hub::api::sync::Api;
+use hf_hub::api::sync::ApiBuilder;
 use ort::session::Session;
 use ort::value::Value;
 use std::path::{Path, PathBuf};
@@ -32,14 +32,22 @@ pub struct Gemma2Paths {
 }
 
 /// Download & cache the quantized EmbeddingGemma 2 ONNX files from Hugging Face Hub.
-pub fn download_gemma2_models(repo_id: &str, include_vision: bool) -> Result<Gemma2Paths> {
+/// Pass `show_progress = false` when running inside a TUI so indicatif never writes to stderr.
+pub fn download_gemma2_models(
+    repo_id: &str,
+    include_vision: bool,
+    show_progress: bool,
+) -> Result<Gemma2Paths> {
     let repo_name = if repo_id.trim().is_empty() || !repo_id.contains('/') {
         DEFAULT_GEMMA2_REPO
     } else {
         repo_id.trim()
     };
 
-    let api = Api::new().context("Failed to initialize Hugging Face Hub API")?;
+    let api = ApiBuilder::new()
+        .with_progress(show_progress)
+        .build()
+        .context("Failed to initialize Hugging Face Hub API")?;
     let repo = api.model(repo_name.to_string());
 
     let tokenizer = repo
@@ -68,7 +76,8 @@ pub fn download_gemma2_models(repo_id: &str, include_vision: bool) -> Result<Gem
 
 impl EmbeddingGemma2Engine {
     pub fn load(repo_id: &str, target_dim: usize, load_vision: bool) -> Result<Self> {
-        let paths = download_gemma2_models(repo_id, load_vision)?;
+        // Never print indicatif progress bars to stderr during background/TUI loading
+        let paths = download_gemma2_models(repo_id, load_vision, false)?;
         let tokenizer = Tokenizer::from_file(&paths.tokenizer)
             .map_err(|e| anyhow!("Failed to load EmbeddingGemma 2 tokenizer: {e}"))?;
 

@@ -174,7 +174,7 @@ async fn main() -> Result<()> {
             );
             let model_repo = config.embeddings.model.clone();
             let paths = tokio::task::spawn_blocking(move || {
-                courvee_index::download_gemma2_models(&model_repo, vision)
+                courvee_index::download_gemma2_models(&model_repo, vision, true)
             })
             .await??;
             println!("Cached tokenizer:  {}", paths.tokenizer.display());

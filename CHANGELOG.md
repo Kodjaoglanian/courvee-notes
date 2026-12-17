@@ -2,6 +2,11 @@
 
 All notable changes to **Courvee Notes** are documented in this file.
 
+## [0.2.3] - 2026-12-17
+
+### Fixed
+- **TUI Rendering**: Disabled `hf-hub` (`indicatif`) terminal progress bars during background EmbeddingGemma 2 model downloads in TUI mode (`ApiBuilder::new().with_progress(false)`), preventing screen corruption while keeping progress bars enabled in CLI `courvee-notes download-model`.
+
 ## [0.2.2] - 2026-12-17
 
 ### Fixed

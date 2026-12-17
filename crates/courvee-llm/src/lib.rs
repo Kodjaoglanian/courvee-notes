@@ -101,6 +101,7 @@ impl LlmClient {
         #[derive(Deserialize)]
         struct ChoiceMsg {
             content: Option<String>,
+            reasoning_content: Option<String>,
         }
         #[derive(Deserialize)]
         struct Choice {
@@ -133,12 +134,26 @@ impl LlmClient {
         }
 
         let parsed: Resp = resp.json().await?;
-        parsed
+        let text = parsed
             .choices
             .into_iter()
             .next()
-            .and_then(|c| c.message.content)
-            .ok_or_else(|| anyhow!("Empty response from LLM"))
+            .and_then(|c| {
+                let main = c.message.content.unwrap_or_default();
+                if !main.trim().is_empty() {
+                    Some(main)
+                } else {
+                    c.message
+                        .reasoning_content
+                        .filter(|r| !r.trim().is_empty())
+                }
+            })
+            .ok_or_else(|| {
+                anyhow!(
+                    "Model returned an empty response (try lowering RAG Top-K in [6 Settings] if using a small local model)"
+                )
+            })?;
+        Ok(text)
     }
 
     async fn chat_anthropic(&self, system_prompt: &str, messages: &[ChatMessage]) -> Result<String> {
@@ -270,7 +285,7 @@ impl LlmClient {
         let mut context_buf = String::new();
         for (i, hit) in hits.iter().enumerate() {
             if let Some(note) = vault.get_note(&hit.rel_path) {
-                let excerpt: String = note.body_plain.chars().take(1600).collect();
+                let excerpt: String = note.body_plain.chars().take(1000).collect();
                 context_buf.push_str(&format!(
                     "### [{}] {} (path: `{}`)\nTags: {}\n{}\n\n",
                     i + 1,

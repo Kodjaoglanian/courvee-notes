@@ -51,9 +51,17 @@ pub fn render(f: &mut Frame, app: &App, area: Rect, pal: &Palette) {
         app.config.llm.provider.label(),
         app.config.llm.model
     );
+    let inner_height = chat_rows[0].height.saturating_sub(2) as usize;
+    let total_lines = lines.len();
+    let auto_scroll = total_lines.saturating_sub(inner_height) as u16;
+    let scroll_y = if app.ai_input_active {
+        auto_scroll
+    } else {
+        app.ai_scroll.min(auto_scroll)
+    };
     let chat_widget = Paragraph::new(lines)
         .wrap(Wrap { trim: false })
-        .scroll((app.ai_scroll, 0))
+        .scroll((scroll_y, 0))
         .block(
             Block::default()
                 .title(chat_title)

@@ -2,6 +2,12 @@
 
 All notable changes to **Courvee Notes** are documented in this file.
 
+## [0.2.5] - 2026-12-17
+
+### Fixed
+- **Local LLM / Reasoning Models**: Fall back to `reasoning_content` when `message.content` is empty, surface a clear error if a model returns an empty completion, and trim RAG excerpts to 1000 chars per note so small-context local models (4K–8K) don't overflow.
+- **AI Chat Auto-Scroll**: Automatically keep the latest AI response visible at the bottom of the chat pane while typing.
+
 ## [0.2.4] - 2026-12-17
 
 ### Fixed
